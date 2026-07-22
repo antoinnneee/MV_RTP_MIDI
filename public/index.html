@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#081923">
+  <title>Sirènes · RTP MIDI</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="masthead">
+      <a class="brand" href="#top" aria-label="Sirènes RTP MIDI — accueil">
+        <svg class="brand-mark" viewBox="0 0 48 48" aria-hidden="true">
+          <path d="M5 25h7l4-12 7 25 6-27 5 14h9"/>
+          <circle cx="5" cy="25" r="2.5"/><circle cx="43" cy="25" r="2.5"/>
+        </svg>
+        <span><strong>SIRÈNES</strong><small>RTP / MIDI NETWORK</small></span>
+      </a>
+      <div class="network-summary" aria-live="polite">
+        <span class="status-beacon" id="statusBeacon"></span>
+        <span id="headerStatus">Initialisation…</span>
+      </div>
+      <button class="icon-button danger" id="panicButton" type="button" title="Couper toutes les notes" aria-label="Couper toutes les notes">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1"/></svg>
+      </button>
+    </header>
+
+    <div class="signal-rail" aria-hidden="true">
+      <span class="signal-label">LOCAL</span>
+      <div class="signal-track"><i></i><i></i><i></i></div>
+      <span class="signal-label">NETWORK</span>
+    </div>
+
+    <main class="workspace" id="top">
+      <aside class="left-stack">
+        <section class="panel session-panel">
+          <div class="panel-heading">
+            <div><p class="eyebrow">Session locale</p><h1>Point d’écoute</h1></div>
+            <span class="state-pill" id="sessionPill">Arrêtée</span>
+          </div>
+          <form id="sessionForm" class="stack-form">
+            <label>Nom visible
+              <input id="sessionName" name="name" maxlength="80" autocomplete="off" required>
+            </label>
+            <div class="field-pair">
+              <label>Port contrôle
+                <input id="sessionPort" name="port" type="number" min="1024" max="65534" required>
+              </label>
+              <label>Port MIDI
+                <output id="dataPort">5005</output>
+              </label>
+            </div>
+            <label class="switch-row">
+              <span><strong>Accepter les invitations</strong><small>Autorise les appareils du réseau local.</small></span>
+              <input id="autoAccept" name="autoAccept" type="checkbox">
+              <i aria-hidden="true"></i>
+            </label>
+            <button class="primary-action" id="sessionToggle" type="submit">Démarrer la session</button>
+          </form>
+          <dl class="session-meta">
+            <div><dt>Adresse</dt><dd id="localAddress">—</dd></div>
+            <div><dt>SSRC</dt><dd id="localSsrc">—</dd></div>
+          </dl>
+        </section>
+
+        <section class="panel endpoints-panel">
+          <div class="panel-heading compact">
+            <div><p class="eyebrow">Bonjour / mDNS</p><h2>À portée</h2></div>
+            <span class="scan-indicator" title="Recherche active"><i></i></span>
+          </div>
+          <div id="discoveredList" class="device-list empty-list">
+            <p>Aucun appareil annoncé pour le moment.</p>
+          </div>
+          <details class="manual-connect">
+            <summary>Connexion par adresse</summary>
+            <form id="connectForm">
+              <label>Adresse IP ou nom d’hôte<input id="remoteHost" placeholder="192.168.1.42" required></label>
+              <label>Port<input id="remotePort" type="number" value="5004" min="1" max="65534" required></label>
+              <button class="secondary-action" type="submit">Envoyer l’invitation</button>
+            </form>
+          </details>
+        </section>
+
+        <section class="panel peers-panel">
+          <div class="panel-heading compact">
+            <div><p class="eyebrow">Participants</p><h2>Pairs actifs</h2></div>
+            <span class="count-badge" id="peerCount">0</span>
+          </div>
+          <div id="peerList" class="device-list empty-list"><p>Aucune connexion active.</p></div>
+        </section>
+      </aside>
+
+      <section class="performance-column">
+        <section class="panel performance-panel">
+          <div class="performance-heading">
+            <div><p class="eyebrow">Émission temps réel</p><h2>Console MIDI</h2></div>
+            <label class="target-field">Destination
+              <select id="targetSelect"><option value="all">Tous les pairs</option></select>
+            </label>
+          </div>
+
+          <div class="instrument-strip">
+            <label>Canal MIDI
+              <select id="channelSelect"></select>
+            </label>
+            <label>Vélocité
+              <span class="range-field"><input id="velocityInput" type="range" min="1" max="127" value="96"><output id="velocityValue">96</output></span>
+            </label>
+            <label>Octave
+              <span class="stepper"><button id="octaveDown" type="button" aria-label="Octave inférieure">−</button><output id="octaveValue">3</output><button id="octaveUp" type="button" aria-label="Octave supérieure">+</button></span>
+            </label>
+          </div>
+
+          <div class="keyboard-wrap">
+            <div class="keyboard-labels"><span>C</span><small>Clavier AZERTY : Q Z S E D F T G Y H U J K</small><span>C</span></div>
+            <div class="piano" id="piano" aria-label="Clavier MIDI"></div>
+          </div>
+
+          <div class="message-bank">
+            <div class="tab-list" role="tablist" aria-label="Type de message">
+              <button class="tab active" type="button" data-tab="cc" role="tab" aria-selected="true">Control Change</button>
+              <button class="tab" type="button" data-tab="program" role="tab" aria-selected="false">Programme</button>
+              <button class="tab" type="button" data-tab="pitch" role="tab" aria-selected="false">Pitch bend</button>
+              <button class="tab" type="button" data-tab="raw" role="tab" aria-selected="false">Octets bruts</button>
+            </div>
+            <form id="messageForm" class="message-form">
+              <div class="tab-panel active" data-panel="cc">
+                <label>Contrôleur<input id="ccNumber" type="number" min="0" max="127" value="1"></label>
+                <label>Valeur<input id="ccValue" type="number" min="0" max="127" value="64"></label>
+              </div>
+              <div class="tab-panel" data-panel="program">
+                <label>Numéro de programme<input id="programValue" type="number" min="0" max="127" value="0"></label>
+              </div>
+              <div class="tab-panel" data-panel="pitch">
+                <label>Valeur 14 bits
+                  <span class="range-field wide"><input id="pitchValue" type="range" min="0" max="16383" value="8192"><output id="pitchOutput">8192</output></span>
+                </label>
+              </div>
+              <div class="tab-panel" data-panel="raw">
+                <label>Hexadécimal<input id="rawValue" class="mono" value="90 3C 64" placeholder="F0 7D 01 F7"></label>
+              </div>
+              <button class="send-action" type="submit">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 12 16-8-5 16-3-6-8-2Z"/><path d="m12 14 8-10"/></svg>
+                Envoyer
+              </button>
+            </form>
+          </div>
+        </section>
+
+        <section class="panel quick-reference">
+          <p class="eyebrow">Repères MIDI</p>
+          <div class="reference-grid">
+            <div><span class="ref-code">90</span><p><strong>Note On</strong><small>Note + vélocité</small></p></div>
+            <div><span class="ref-code">80</span><p><strong>Note Off</strong><small>Note + relâchement</small></p></div>
+            <div><span class="ref-code">B0</span><p><strong>Control</strong><small>CC + valeur</small></p></div>
+            <div><span class="ref-code">E0</span><p><strong>Pitch</strong><small>LSB + MSB</small></p></div>
+          </div>
+        </section>
+      </section>
+
+      <aside class="panel monitor-panel">
+        <div class="panel-heading monitor-heading">
+          <div><p class="eyebrow">Trafic de session</p><h2>Moniteur</h2></div>
+          <button class="text-button" id="clearLog" type="button">Effacer</button>
+        </div>
+        <div class="monitor-stats">
+          <div><span>ENTRÉE</span><strong id="inCount">0</strong></div>
+          <div><span>SORTIE</span><strong id="outCount">0</strong></div>
+          <div><span>PAIRS</span><strong id="monitorPeerCount">0</strong></div>
+        </div>
+        <div class="traffic-key"><span><i class="in"></i>Reçu</span><span><i class="out"></i>Envoyé</span><span><i class="system"></i>Session</span></div>
+        <ol id="logList" class="log-list" aria-live="polite"></ol>
+        <div class="monitor-footer">
+          <span class="live-dot"></span> Flux en direct
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <div class="toast-stack" id="toastStack" aria-live="assertive"></div>
+  <script src="/app.js"></script>
+</body>
+</html>

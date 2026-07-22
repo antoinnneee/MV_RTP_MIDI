@@ -1,0 +1,14 @@
+{
+  "name": "sirene-rtp-midi",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Application RTP-MIDI compatible AppleMIDI pour le reseau local",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
