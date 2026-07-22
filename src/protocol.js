@@ -103,7 +103,7 @@ function parseFeedback(buffer) {
   };
 }
 
-function encodeRtpMidi({ sequence, timestamp, ssrc, midi }) {
+function encodeRtpMidi({ sequence, timestamp, ssrc, midi, marker = false }) {
   const command = Buffer.from(midi);
   if (!command.length || command.length > 0x0fff) {
     throw new RangeError('Un paquet RTP-MIDI doit contenir entre 1 et 4095 octets MIDI.');
@@ -111,7 +111,11 @@ function encodeRtpMidi({ sequence, timestamp, ssrc, midi }) {
   const longHeader = command.length > 0x0f;
   const packet = Buffer.alloc(12 + (longHeader ? 2 : 1) + command.length);
   packet[0] = 0x80;
-  packet[1] = 0x80 | RTP_PAYLOAD_TYPE;
+  // Les implémentations embarquées AppleMIDI courantes (notamment la
+  // bibliothèque Arduino AppleMIDI) ignorent certains paquets marqués,
+  // malgré l'indication historique de la documentation Apple. Elles
+  // transmettent donc 0x61 par défaut et non 0xE1.
+  packet[1] = (marker ? 0x80 : 0) | RTP_PAYLOAD_TYPE;
   packet.writeUInt16BE(sequence & 0xffff, 2);
   packet.writeUInt32BE(timestamp >>> 0, 4);
   packet.writeUInt32BE(ssrc >>> 0, 8);

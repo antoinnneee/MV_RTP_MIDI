@@ -15,6 +15,22 @@ node src\server.js
 
 L’interface s’ouvre sur <http://127.0.0.1:4780>. La session réseau tente d’abord les ports UDP **5004** (contrôle) et **5005** (MIDI). Si cette paire est occupée, l’application sélectionne automatiquement la paire libre suivante.
 
+## Lancer deux instances simultanément
+
+1. Démarrer la première avec `start.bat`.
+2. Démarrer la seconde avec `start-second.bat`.
+
+Les instances utilisent des ressources séparées :
+
+| Instance | Interface locale | Contrôle RTP-MIDI | Données MIDI | Configuration |
+|---|---:|---:|---:|---|
+| Principale | 4780 | 5004 | 5005 | `settings.json` |
+| Seconde | 4781 | 5010 | 5011 | `settings.instance-2.json` |
+
+La deuxième interface est disponible sur <http://127.0.0.1:4781>. Son nom Bonjour par défaut est `Sirenes RTP MIDI 2`. Chaque instance peut ensuite être configurée indépendamment depuis sa propre interface.
+
+Pour créer d’autres instances, reprendre les quatre variables du lanceur : `RTP_MIDI_HTTP_PORT`, `RTP_MIDI_PORT`, `RTP_MIDI_SESSION_NAME` et `RTP_MIDI_SETTINGS_FILE`. Chaque instance doit avoir un port HTTP, une paire UDP et un fichier de configuration uniques.
+
 ## Connexion avec un Mac, iPhone ou iPad
 
 1. Placer les appareils sur le même réseau local.
@@ -40,9 +56,9 @@ Sur iOS/iPadOS, utiliser une application qui expose une session MIDI réseau App
 
 Autoriser `node.exe` sur les réseaux privés lorsque Windows le demande. Les ports à autoriser sont :
 
-- UDP 5004 et 5005 (ou la paire choisie dans l’interface) ;
+- UDP 5004 et 5005 pour l’instance principale, 5010 et 5011 pour la seconde (ou les paires choisies dans les interfaces) ;
 - UDP 5353 multicast pour Bonjour/mDNS ;
-- TCP 4780 uniquement en local pour l’interface (`127.0.0.1`).
+- TCP 4780 et 4781 uniquement en local pour les interfaces (`127.0.0.1`).
 
 Le MIDI réseau n’est ni chiffré ni authentifié. Utiliser cette application sur un réseau local de confiance ; désactiver l’acceptation automatique sur un réseau partagé.
 

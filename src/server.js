@@ -7,15 +7,17 @@ const os = require('node:os');
 const { spawn } = require('node:child_process');
 const { AppleMidiSession } = require('./session');
 const { MdnsAppleMidi } = require('./mdns');
+const { NativeAppleMidiBrowser } = require('./native-mdns');
 
 const APP_ROOT = path.resolve(__dirname, '..');
 const PUBLIC_ROOT = path.join(APP_ROOT, 'public');
-const SETTINGS_PATH = path.join(APP_ROOT, 'settings.json');
+const SETTINGS_FILENAME = path.basename(process.env.RTP_MIDI_SETTINGS_FILE || 'settings.json');
+const SETTINGS_PATH = path.join(APP_ROOT, SETTINGS_FILENAME);
 const HTTP_PORT = Number(process.env.RTP_MIDI_HTTP_PORT || 4780);
 
 const DEFAULT_SETTINGS = {
-  name: 'Sirènes · RTP MIDI',
-  port: 5004,
+  name: process.env.RTP_MIDI_SESSION_NAME || 'Sirènes · RTP MIDI',
+  port: Number(process.env.RTP_MIDI_PORT || 5004),
   autoAccept: true,
   autoStart: true,
 };
@@ -43,6 +45,8 @@ class Runtime {
     this.settings = loadSettings();
     this.session = null;
     this.mdns = null;
+    this.nativeMdns = null;
+    this.discoverySources = { internal: [], native: [] };
     this.discovered = [];
     this.logs = [];
     this.clients = new Set();
@@ -82,6 +86,18 @@ class Runtime {
     this.broadcast('state', this.state());
   }
 
+  updateDiscovery(source, services) {
+    this.discoverySources[source] = services;
+    const localIps = new Set(localAddresses().map((item) => item.address));
+    const merged = new Map();
+    for (const service of [...this.discoverySources.internal, ...this.discoverySources.native]) {
+      if (service.name === this.settings.name && service.port === this.settings.port && localIps.has(service.host)) continue;
+      merged.set(`${service.host}:${service.port}`, service);
+    }
+    this.discovered = [...merged.values()].sort((a, b) => a.name.localeCompare(b.name));
+    this.broadcastState();
+  }
+
   async startSession(nextSettings = {}) {
     const port = Number(nextSettings.port ?? this.settings.port);
     const name = String(nextSettings.name ?? this.settings.name).trim().slice(0, 80);
@@ -109,8 +125,7 @@ class Runtime {
     const mdns = new MdnsAppleMidi({ name, port });
     this.mdns = mdns;
     mdns.on('services', (services) => {
-      this.discovered = services;
-      this.broadcastState();
+      this.updateDiscovery('internal', services);
     });
     mdns.on('warning', (message) => this.addLog({ time: Date.now(), direction: 'warning', message }));
     try {
@@ -119,10 +134,19 @@ class Runtime {
       this.addLog({ time: Date.now(), direction: 'warning', message: `Découverte Bonjour indisponible: ${error.message}. La connexion manuelle reste active.` });
       this.mdns = null;
     }
+    const nativeMdns = new NativeAppleMidiBrowser();
+    this.nativeMdns = nativeMdns;
+    nativeMdns.on('services', (services) => this.updateDiscovery('native', services));
+    nativeMdns.on('warning', (message) => this.addLog({ time: Date.now(), direction: 'warning', message }));
+    nativeMdns.start();
     this.broadcastState();
   }
 
   async stopSession() {
+    if (this.nativeMdns) {
+      this.nativeMdns.stop();
+      this.nativeMdns = null;
+    }
     if (this.mdns) {
       const mdns = this.mdns;
       this.mdns = null;
@@ -134,6 +158,7 @@ class Runtime {
       await session.stop();
     }
     this.discovered = [];
+    this.discoverySources = { internal: [], native: [] };
     this.broadcastState();
   }
 

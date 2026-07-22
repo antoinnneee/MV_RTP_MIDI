@@ -14,7 +14,7 @@ pids
 *.pid
 *.seed
 *.pid.lock
-settings.json
+settings*.json
 
 # Coverage and generated files
 lib-cov

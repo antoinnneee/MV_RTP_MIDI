@@ -86,11 +86,14 @@ class AppleMidiSession extends EventEmitter {
       host: peer.host,
       controlPort: peer.controlPort,
       dataPort: peer.dataPort,
+      dataReplyPort: peer.dataReplyPort ?? null,
       phase: peer.phase,
       connected: peer.phase === 'connected',
       initiator: peer.initiator,
       latencyMs: peer.latencyMs ?? null,
       clockOffsetMs: peer.clockOffsetMs ?? null,
+      compatibilityMode: Boolean(peer.compatibilityMode),
+      lastFeedback: peer.lastFeedback ?? null,
       sent: peer.sent || 0,
       received: peer.received || 0,
       lastSeen: peer.lastSeen || null,
@@ -174,7 +177,11 @@ class AppleMidiSession extends EventEmitter {
     if (command === COMMANDS.RECEIVER_FEEDBACK) {
       const feedback = parseFeedback(packet);
       const peer = feedback && [...this.peers.values()].find((item) => item.remoteSsrc === feedback.ssrc);
-      if (peer) peer.lastFeedback = feedback.sequence;
+      if (peer) {
+        peer.lastFeedback = feedback.sequence;
+        peer.lastSeen = Date.now();
+        this.emitState();
+      }
       return;
     }
     const exchange = parseExchange(packet);
@@ -272,8 +279,12 @@ class AppleMidiSession extends EventEmitter {
     peer.dataPort = rinfo.port;
     peer.remoteSsrc = exchange.ssrc;
     peer.name = exchange.name || peer.name;
+    peer.compatibilityMode = rinfo.port === peer.controlPort;
     peer.phase = 'connected';
     peer.lastSeen = Date.now();
+    if (peer.compatibilityMode) {
+      this.emitLog('warning', `${peer.name} utilise un port AppleMIDI unique : mode matériel activé.`);
+    }
     this.sendSocket(this.dataSocket, buildExchange(COMMANDS.ACCEPTED, exchange.token, this.ssrc, this.name), rinfo.port, peer.host);
     this.emitLog('system', `Connecté à ${peer.name}`);
     this.emitState();
@@ -283,12 +294,21 @@ class AppleMidiSession extends EventEmitter {
     const peer = this.findPeer(exchange, rinfo);
     if (!peer || !peer.initiator || peer.phase !== 'inviting-midi') return;
     clearTimeout(peer.retryTimer);
+    const expectedDataPort = peer.dataPort || (peer.controlPort + 1);
     peer.host = normalizeAddress(rinfo.address);
-    peer.dataPort = rinfo.port;
+    // Some hardware (including BlueBird) listens for RTP-MIDI on control + 1,
+    // but sends the data-channel acceptance from its control socket. The UDP
+    // source of the reply is therefore not necessarily the RTP destination.
+    peer.dataReplyPort = rinfo.port;
+    peer.dataPort = expectedDataPort;
     peer.remoteSsrc = exchange.ssrc;
     peer.name = exchange.name || peer.name;
+    peer.compatibilityMode = false;
     peer.phase = 'connected';
     peer.lastSeen = Date.now();
+    if (rinfo.port !== expectedDataPort) {
+      this.emitLog('warning', `${peer.name} a répondu depuis UDP ${rinfo.port}; les données MIDI restent dirigées vers UDP ${expectedDataPort}.`);
+    }
     this.emitLog('system', `Connecté à ${peer.name}`);
     this.sendClock(peer, 0, [clockNow(), 0n, 0n]);
     setTimeout(() => peer.phase === 'connected' && this.sendClock(peer, 0, [clockNow(), 0n, 0n]), 1000).unref?.();
@@ -341,8 +361,14 @@ class AppleMidiSession extends EventEmitter {
     if (!targets.length) throw new Error('Aucun périphérique connecté ne correspond à la cible.');
     const sequence = this.sequence++ & 0xffff;
     const timestamp = Number(clockNow() & 0xffffffffn);
-    const packet = encodeRtpMidi({ sequence, timestamp, ssrc: this.ssrc, midi });
     for (const peer of targets) {
+      const packet = encodeRtpMidi({
+        sequence,
+        timestamp: peer.compatibilityMode ? 0 : timestamp,
+        ssrc: this.ssrc,
+        midi,
+        marker: false,
+      });
       this.sendSocket(this.dataSocket, packet, peer.dataPort, peer.host);
       peer.sent = (peer.sent || 0) + 1;
       peer.lastSeen = Date.now();
